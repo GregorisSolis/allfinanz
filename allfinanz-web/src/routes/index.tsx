@@ -13,6 +13,7 @@ import { CreateResetPassword } from '../pages/CreateResetPassword'
 import Loading from '../components/Loading'
 import { MobileFloatingMenu, SideBar } from '../components/SideBar'
 import { Reports } from '../pages/Reports'
+import { OAuthAuthorize } from '../pages/OAuthAuthorize'
 
 import { ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -83,6 +84,7 @@ export const Routers = () => (
 			<Route path="/relatorios" element={ <PrivatePage> <Reports /> </PrivatePage>}/>
 
 			<Route path="/recuperar-cuenta" element={<ForgotPassword />}/>
+			<Route path="/oauth/authorize" element={<OAuthAuthorize />}/>
 			<Route path="/reset-password/:token/:email" element={<CreateResetPassword />}/>
 			<Route path="/*" element={<PageNotFound />}/>
 		</Routes>

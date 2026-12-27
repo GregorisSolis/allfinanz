@@ -1,12 +1,19 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { API, setAuthToken } from '../services/api'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { API, getAuthToken, setAuthToken } from '../services/api'
 import { toast } from 'react-toastify'
 import { FiEye, FiEyeOff, FiLock, FiMail } from 'react-icons/fi'
 import { isAuthenticated } from '../services/auth'
 import { useUser } from '../contexts/UserContext'
 import Dialog from '../components/Dialog'
 import logo from '../assets/logo.png'
+
+function getSafeNextPath(value: string | null): string {
+	if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) {
+		return '/dashboard'
+	}
+	return value
+}
 
 function getLoginErrorMessage(error: unknown) {
 	if (error && typeof error === 'object' && 'isAxiosError' in error) {
@@ -54,10 +61,12 @@ function getLoginErrorMessage(error: unknown) {
 export function Login() {
 	const { setUser, setIsAuthenticated } = useUser();
 	const navigate = useNavigate();
+	const [searchParams] = useSearchParams();
+	const nextPath = getSafeNextPath(searchParams.get('next'));
 
 	useEffect(() => {
 		checkAuth();
-	}, []);
+	}, [nextPath]);
 
 	document.title = 'Allfinanz | Login'
 	const [email, setEmail] = useState('')
@@ -66,8 +75,8 @@ export function Login() {
 	const [loginError, setLoginError] = useState('')
 
 	const checkAuth = async () => {
-		if (await isAuthenticated()) {
-			navigate("/dashboard");
+		if (await isAuthenticated() && getAuthToken()) {
+			navigate(nextPath, { replace: true });
 		}
 	};
 
@@ -89,7 +98,7 @@ export function Login() {
 							salary_day: resp.data.user.salary_day
 						});
 						setIsAuthenticated(true);
-						navigate("/dashboard");
+						navigate(nextPath, { replace: true });
 					}
 				})
 				.catch(error => {
