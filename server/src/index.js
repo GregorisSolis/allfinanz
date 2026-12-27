@@ -33,8 +33,20 @@ const corsOptions = {
   allowedHeaders: ['Content-Type', 'Authorization'],
 };
 
-app.use(cors(corsOptions))
-app.options('*', cors(corsOptions))
+const globalCors = cors(corsOptions);
+const oauthCors = cors({
+  origin: '*',
+  credentials: false,
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+});
+
+const isOAuthPath = path => path === '/oauth' || path.startsWith('/oauth/') || path.startsWith('/.well-known/');
+
+app.use('/oauth', oauthCors)
+app.use('/.well-known', oauthCors)
+app.use((req, res, next) => isOAuthPath(req.path) ? next() : globalCors(req, res, next))
+app.options('*', (req, res, next) => isOAuthPath(req.path) ? next() : globalCors(req, res, next))
 
 app.use(bodyParser.json())
 app.use(bodyParser.urlencoded({ extended: true }))
