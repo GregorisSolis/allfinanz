@@ -18,6 +18,8 @@ export interface RemoteTokenVerifierOptions {
   issuer: string;
   audience: string;
   jwksUrl: URL;
+  introspectionUrl?: URL;
+  fetchImpl?: typeof fetch;
   clockToleranceSec?: number;
 }
 
@@ -41,6 +43,8 @@ export function createRemoteTokenVerifier(options: RemoteTokenVerifierOptions): 
     cacheMaxAge: 600000,
   });
   const supportedScopes = new Set<string>(SUPPORTED_SCOPES);
+  const introspectionUrl = options.introspectionUrl ?? new URL(`${options.issuer}/oauth/introspect`);
+  const fetchImpl = options.fetchImpl ?? fetch;
 
   return async (token: string): Promise<RemoteAuthContext | null> => {
     if (!token) return null;
@@ -56,6 +60,30 @@ export function createRemoteTokenVerifier(options: RemoteTokenVerifierOptions): 
       if (payload.typ !== 'oauth-access') return null;
       if (typeof payload.sub !== 'string' || !payload.sub.trim()) return null;
       if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp)) return null;
+
+      let statusResponse: Response;
+      try {
+        statusResponse = await fetchImpl(introspectionUrl, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(5000),
+        });
+      } catch {
+        throw new RemoteAuthUnavailableError('No se pudo consultar el estado de revocación OAuth.');
+      }
+      if (!statusResponse.ok) {
+        throw new RemoteAuthUnavailableError('El emisor OAuth no pudo confirmar el estado del token.');
+      }
+      let status: unknown;
+      try {
+        status = await statusResponse.json();
+      } catch {
+        throw new RemoteAuthUnavailableError('Respuesta inválida del estado de revocación OAuth.');
+      }
+      if (typeof status !== 'object' || status === null || typeof (status as { active?: unknown }).active !== 'boolean') {
+        throw new RemoteAuthUnavailableError('Respuesta incompleta del estado de revocación OAuth.');
+      }
+      if (!(status as { active: boolean }).active) return null;
 
       const rawScope = typeof payload.scope === 'string' ? payload.scope : '';
       const scopes = [...new Set(rawScope.split(/\s+/).filter(scope => supportedScopes.has(scope)))];
@@ -75,6 +103,7 @@ export function createRemoteTokenVerifier(options: RemoteTokenVerifierOptions): 
 
       return result;
     } catch (error) {
+      if (error instanceof RemoteAuthUnavailableError) throw error;
       const code = errorCode(error);
       if (
         code === 'ERR_JWKS_TIMEOUT' ||

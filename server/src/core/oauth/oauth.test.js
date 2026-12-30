@@ -20,9 +20,11 @@ function createMemoryStore() {
     const requests = new Map();
     const codes = new Map();
     const refreshTokens = new Map();
+    const accessTokens = new Map();
+    const accessTokenRevocations = new Map();
 
     return {
-        state: { clients, requests, codes, refreshTokens },
+        state: { clients, requests, codes, refreshTokens, accessTokens, accessTokenRevocations },
 
         async createClient(data) {
             const doc = {
@@ -79,6 +81,36 @@ function createMemoryStore() {
             return doc;
         },
 
+        async createAccessToken(data) {
+            const doc = { ...data };
+            accessTokens.set(doc.jti, doc);
+            return doc;
+        },
+
+        async findAccessTokenByJti(jti) {
+            return accessTokens.get(jti) || null;
+        },
+
+        async revokeAccessTokensByFamily(familyId, now) {
+            for (const doc of accessTokens.values()) {
+                if (doc.familyId === familyId && !doc.revokedAt && doc.expiresAt > now) doc.revokedAt = now;
+            }
+        },
+
+        async revokeRefreshFamiliesForClientUser(userId, clientId, now) {
+            const familyIds = new Set();
+            for (const doc of refreshTokens.values()) {
+                if (String(doc.userId) === String(userId) && doc.clientId === clientId && !doc.revokedAt && doc.expiresAt > now) {
+                    doc.revokedAt = now;
+                    familyIds.add(doc.familyId);
+                }
+            }
+            for (const doc of accessTokens.values()) {
+                if (familyIds.has(doc.familyId) && !doc.revokedAt) doc.revokedAt = now;
+            }
+            return [...familyIds];
+        },
+
         async findRefreshTokenByHash(tokenHash) {
             return refreshTokens.get(tokenHash) || null;
         },
@@ -97,6 +129,20 @@ function createMemoryStore() {
                     doc.revokedAt = now;
                 }
             }
+        },
+
+        async revokeAccessToken(data) {
+            if (!accessTokenRevocations.has(data.jti)) accessTokenRevocations.set(data.jti, { ...data });
+            return accessTokenRevocations.get(data.jti);
+        },
+
+        async isAccessTokenRevoked(jti, now = new Date()) {
+            const denied = accessTokenRevocations.get(jti);
+            const access = accessTokens.get(jti);
+            return Boolean(
+                (denied && denied.expiresAt > now) ||
+                (access?.revokedAt && access.expiresAt > now)
+            );
         }
     };
 }

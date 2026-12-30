@@ -9,7 +9,7 @@ const {
     getAuthorizationRequestTtlSeconds,
     getDefaultResource
 } = require('../../core/oauth/config');
-const { getJwks, signAccessToken } = require('../../core/oauth/keys');
+const { getJwks, signAccessToken, verifyAccessToken } = require('../../core/oauth/keys');
 const {
     randomToken,
     sha256Hex,
@@ -162,10 +162,11 @@ function tokenResponse(accessToken, refreshToken, scopes) {
 async function issueTokenPair({ store, client, userId, scopes, resource }) {
     const refreshToken = randomToken(32);
     const now = new Date();
+    const familyId = randomToken(18);
 
     await store.createRefreshToken({
         tokenHash: sha256Hex(refreshToken),
-        familyId: randomToken(18),
+        familyId,
         clientId: client.clientId,
         userId,
         scopes,
@@ -179,8 +180,24 @@ async function issueTokenPair({ store, client, userId, scopes, resource }) {
         scopes,
         resource: resource || getDefaultResource()
     });
+    const access = verifyAccessToken(accessToken);
+    if (!access || typeof access.jti !== 'string' || !Number.isFinite(access.expiresAt)) {
+        throw new Error('No se pudo registrar el access token emitido.');
+    }
+    await store.createAccessToken({
+        jti: access.jti,
+        familyId,
+        clientId: client.clientId,
+        userId,
+        expiresAt: new Date(access.expiresAt * 1000)
+    });
 
     return tokenResponse(accessToken, refreshToken, scopes);
+}
+
+async function revokeFamily(store, familyId, now) {
+    await store.revokeRefreshFamily(familyId, now);
+    await store.revokeAccessTokensByFamily(familyId, now);
 }
 
 function metadataHandler(req, res) {
@@ -193,6 +210,7 @@ function metadataHandler(req, res) {
         token_endpoint: `${issuer}/oauth/token`,
         registration_endpoint: `${issuer}/oauth/register`,
         revocation_endpoint: `${issuer}/oauth/revoke`,
+        introspection_endpoint: `${issuer}/oauth/introspect`,
         jwks_uri: `${issuer}/.well-known/jwks.json`,
         response_types_supported: ['code'],
         grant_types_supported: ['authorization_code', 'refresh_token'],
@@ -625,6 +643,17 @@ function mountOAuth(app, store) {
             scopes,
             resource: existing.resource
         });
+        const access = verifyAccessToken(accessToken);
+        if (!access || typeof access.jti !== 'string' || !Number.isFinite(access.expiresAt)) {
+            throw new Error('No se pudo registrar el access token emitido.');
+        }
+        await store.createAccessToken({
+            jti: access.jti,
+            familyId: existing.familyId,
+            clientId: existing.clientId,
+            userId: existing.userId,
+            expiresAt: new Date(access.expiresAt * 1000)
+        });
 
         return res.json(tokenResponse(accessToken, newRefreshToken, scopes));
     }));
@@ -642,10 +671,52 @@ function mountOAuth(app, store) {
 
         const record = await store.findRefreshTokenByHash(sha256Hex(token));
         if (record && record.clientId === client.clientId) {
-            await store.revokeRefreshFamily(record.familyId, new Date());
+            await revokeFamily(store, record.familyId, new Date());
+        } else {
+            const access = verifyAccessToken(token);
+            if (access && access.clientId === client.clientId && typeof access.jti === 'string' && Number.isFinite(access.expiresAt)) {
+                const resource = resolveResource(Array.isArray(access.audience) ? access.audience[0] : access.audience);
+                if (resource) {
+                    const now = new Date();
+                    await store.revokeAccessToken({
+                        jti: access.jti,
+                        clientId: client.clientId,
+                        userId: access.userId,
+                        expiresAt: new Date(access.expiresAt * 1000),
+                        revokedAt: now
+                    });
+                    const accessRecord = await store.findAccessTokenByJti(access.jti);
+                    if (accessRecord && accessRecord.clientId === client.clientId) {
+                        await revokeFamily(store, accessRecord.familyId, now);
+                    } else {
+                        await store.revokeRefreshFamiliesForClientUser(access.userId, client.clientId, now);
+                    }
+                }
+            }
         }
 
         return res.status(200).end();
+    }));
+
+    router.post('/introspect', asyncRoute(async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const authorization = req.headers.authorization;
+        const bearer = typeof authorization === 'string' ? /^Bearer\s+(.+)$/i.exec(authorization.trim())?.[1] : undefined;
+        const token = stringValue(body.token) || bearer;
+        const access = token ? verifyAccessToken(token) : null;
+        if (!access || typeof access.jti !== 'string' || !Number.isFinite(access.expiresAt)) {
+            return res.json({ active: false });
+        }
+
+        const audiences = Array.isArray(access.audience) ? access.audience : [access.audience];
+        const validAudience = audiences.some((audience) => Boolean(resolveResource(audience)));
+        if (!validAudience || await store.isAccessTokenRevoked(access.jti)) {
+            return res.json({ active: false });
+        }
+
+        return res.json({ active: true });
     }));
 
     app.use('/oauth', router);

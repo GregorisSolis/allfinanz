@@ -122,6 +122,11 @@ async function startBackend(): Promise<MockBackend> {
       return;
     }
 
+    if (pathname === '/oauth/introspect' && req.method === 'POST') {
+      writeJson(res, 200, { active: true });
+      return;
+    }
+
     if (pathname === '/user/info-user' && req.method === 'GET') {
       writeJson(res, 200, {
         user: {

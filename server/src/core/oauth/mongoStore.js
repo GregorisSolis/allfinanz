@@ -2,6 +2,8 @@ const OAuthClient = require('../../app/models/oauthClient');
 const OAuthAuthorizationRequest = require('../../app/models/oauthAuthorizationRequest');
 const OAuthAuthorizationCode = require('../../app/models/oauthAuthorizationCode');
 const OAuthRefreshToken = require('../../app/models/oauthRefreshToken');
+const OAuthAccessTokenRevocation = require('../../app/models/oauthAccessTokenRevocation');
+const OAuthAccessToken = require('../../app/models/oauthAccessToken');
 
 module.exports = {
     async createClient(data) {
@@ -79,5 +81,57 @@ module.exports = {
             },
             { $set: { revokedAt: now } }
         );
+    },
+
+    async revokeAccessToken(data) {
+        return OAuthAccessTokenRevocation.findOneAndUpdate(
+            { jti: data.jti },
+            { $setOnInsert: data },
+            { upsert: true, new: true }
+        );
+    },
+
+    async isAccessTokenRevoked(jti, now = new Date()) {
+        const [revoked, accessToken] = await Promise.all([
+            OAuthAccessTokenRevocation.exists({ jti, expiresAt: { $gt: now } }),
+            OAuthAccessToken.exists({ jti, expiresAt: { $gt: now }, revokedAt: { $ne: null } })
+        ]);
+        return Boolean(revoked || accessToken);
+    },
+
+    async createAccessToken(data) {
+        return OAuthAccessToken.create(data);
+    },
+
+    async findAccessTokenByJti(jti) {
+        return OAuthAccessToken.findOne({ jti });
+    },
+
+    async revokeAccessTokensByFamily(familyId, now) {
+        return OAuthAccessToken.updateMany(
+            { familyId, revokedAt: null, expiresAt: { $gt: now } },
+            { $set: { revokedAt: now } }
+        );
+    },
+
+    async revokeRefreshFamiliesForClientUser(userId, clientId, now) {
+        const records = await OAuthRefreshToken.find({
+            userId,
+            clientId,
+            revokedAt: null,
+            expiresAt: { $gt: now }
+        }).select('familyId').lean();
+        const familyIds = [...new Set(records.map((record) => record.familyId))];
+        if (familyIds.length) {
+            await OAuthRefreshToken.updateMany(
+                { familyId: { $in: familyIds }, revokedAt: null },
+                { $set: { revokedAt: now } }
+            );
+            await OAuthAccessToken.updateMany(
+                { familyId: { $in: familyIds }, revokedAt: null },
+                { $set: { revokedAt: now } }
+            );
+        }
+        return familyIds;
     }
 };
