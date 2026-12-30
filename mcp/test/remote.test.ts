@@ -376,6 +376,24 @@ test('MCP remoto valida JWT RS256 con JWKS, aplica scopes y reenvía Bearer a la
       assert.ok(!names.includes('update_profile'));
       assert.ok(!names.includes('create_transaction'));
 
+      const deniedWrite = await fetch(mcp.resource, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${readToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 41,
+          method: 'tools/call',
+          params: { name: 'create_transaction', arguments: {} },
+        }),
+      });
+      assert.equal(deniedWrite.status, 403);
+      assert.match(deniedWrite.headers.get('www-authenticate') ?? '', /scope="allfinanz:write"/);
+      const deniedBody = (await deniedWrite.json()) as Record<string, unknown>;
+      assert.equal(deniedBody.error, 'insufficient_scope');
+
       const result = await readConnection.client.callTool({ name: 'get_profile', arguments: {} });
       assert.equal(result.isError ?? false, false);
       const parsed = JSON.parse(firstText(result)) as {
@@ -403,26 +421,14 @@ test('MCP remoto valida JWT RS256 con JWKS, aplica scopes y reenvía Bearer a la
       const listed = await writeConnection.client.listTools();
       const names = listed.tools.map(tool => tool.name);
       assert.ok(names.includes('get_profile'));
-      assert.ok(names.includes('update_profile'));
       assert.ok(names.includes('create_transaction'));
+      assert.ok(names.includes('update_transaction'));
+      assert.ok(!names.includes('delete_transaction'));
+      assert.ok(!names.includes('update_profile'));
 
-      const result = await writeConnection.client.callTool({
-        name: 'update_profile',
-        arguments: { name: 'Ana María', salary: 6000 },
-      });
-      assert.equal(result.isError ?? false, false);
-      const parsed = JSON.parse(firstText(result)) as { user: { name: string; salary: number } };
-      assert.equal(parsed.user.name, 'Ana María');
-      assert.equal(parsed.user.salary, 6000);
     } finally {
       await writeConnection.close();
     }
-
-    const editCalls = backend.calls.filter(call => call.pathname === '/user/edit');
-    assert.equal(editCalls.length, 1);
-    assert.equal(editCalls[0].method, 'PUT');
-    assert.equal(editCalls[0].authorization, `Bearer ${writeToken}`);
-    assert.deepEqual(JSON.parse(editCalls[0].body), { name: 'Ana María', salary: 600000 });
 
     const wrongAudience = await signAccessToken({
       issuer: backend.origin,

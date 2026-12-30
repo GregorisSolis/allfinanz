@@ -51,7 +51,12 @@ function normalizeStatement(value: unknown): Record<string, unknown> {
   };
 }
 
-export function registerTransactionTools(server: McpServer, client: AllfinanzClient, readOnly: boolean): void {
+export function registerTransactionTools(
+  server: McpServer,
+  client: AllfinanzClient,
+  readOnly: boolean,
+  allowDelete = true,
+): void {
   server.registerTool(
     'list_transactions',
     {
@@ -238,6 +243,8 @@ export function registerTransactionTools(server: McpServer, client: AllfinanzCli
         return { transaction: normalizeTransaction(response.transaction) };
       }),
   );
+
+  if (!allowDelete) return;
 
   server.registerTool(
     'delete_transaction',

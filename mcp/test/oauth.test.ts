@@ -188,7 +188,11 @@ test('login OAuth por loopback registra cliente público, canjea PKCE y guarda t
         callback.searchParams.set('state', expectedState);
         const response = await fetch(callback);
         assert.equal(response.status, 200);
-        await response.text();
+        const successHtml = await response.text();
+        assert.match(successHtml, /Conexão autorizada/);
+        assert.match(successHtml, /Você pode fechar esta janela e voltar ao aplicativo/);
+        assert.match(successHtml, /background: radial-gradient/);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
       },
     });
     const after = Date.now();

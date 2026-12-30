@@ -105,9 +105,21 @@ function extractBearerToken(header: string | string[] | undefined): string | und
   return token || undefined;
 }
 
-function getParsedBody(req: RequestWithBody): unknown | undefined {
+async function getParsedBody(req: RequestWithBody): Promise<unknown | undefined> {
   const body = req.body;
-  if (body === undefined) return undefined;
+  if (body === undefined) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    if (chunks.length === 0) return undefined;
+    const text = Buffer.concat(chunks).toString('utf8');
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  }
   if (typeof body === 'string') {
     try {
       return JSON.parse(body) as unknown;
@@ -124,6 +136,16 @@ function getParsedBody(req: RequestWithBody): unknown | undefined {
     }
   }
   return body;
+}
+
+function requestsWriteTool(body: unknown): boolean {
+  const messages = Array.isArray(body) ? body : [body];
+  return messages.some(message => {
+    if (!message || typeof message !== 'object') return false;
+    const request = message as { method?: unknown; params?: { name?: unknown } };
+    return request.method === 'tools/call' &&
+      (request.params?.name === 'create_transaction' || request.params?.name === 'update_transaction');
+  });
 }
 
 function getPathname(req: IncomingMessage): string {
@@ -249,9 +271,22 @@ export function createRemoteApp(options: RemoteAppOptions): RemoteApp {
       return;
     }
 
-    const readOnly = config.readOnly || !auth.scopes.includes('allfinanz:write');
+    const hasWriteScope = auth.scopes.includes('allfinanz:write');
+    const parsedBody = await getParsedBody(req);
+    if (requestsWriteTool(parsedBody) && (!hasWriteScope || config.readOnly)) {
+      const scope = 'allfinanz:write';
+      sendBearerChallenge(res, config, { error: 'insufficient_scope', scope });
+      sendJson(res, 403, {
+        error: 'insufficient_scope',
+        error_description: config.readOnly
+          ? 'Las escrituras del MCP están deshabilitadas por configuración.'
+          : 'Se requiere el alcance allfinanz:write para crear o actualizar transacciones.',
+      });
+      return;
+    }
+
     const client = createClient(auth);
-    const server = createServer({ client, readOnly });
+    const server = createServer({ client, readOnly: true, transactionWriteEnabled: hasWriteScope && !config.readOnly });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -268,7 +303,7 @@ export function createRemoteApp(options: RemoteAppOptions): RemoteApp {
 
     try {
       await server.connect(transport);
-      await transport.handleRequest(req, res, getParsedBody(req));
+      await transport.handleRequest(req, res, parsedBody);
     } catch (error) {
       cleanup();
       const message = error instanceof Error ? error.message : String(error);

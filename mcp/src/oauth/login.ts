@@ -49,6 +49,46 @@ function sendHtml(res: http.ServerResponse, status: number, message: string): vo
   res.end(body);
 }
 
+function sendSuccessHtml(res: http.ServerResponse): void {
+  const body = `<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Allfinanz | Conexão autorizada</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; overflow: hidden; padding: 24px; color: #f1f5f9; background: radial-gradient(ellipse at 12% 0%, rgba(37, 99, 235, .2), transparent 38%), radial-gradient(ellipse at 90% 100%, rgba(14, 165, 233, .12), transparent 36%), #070d18; }
+    main { width: min(100%, 440px); padding: 36px 30px 30px; text-align: center; border: 1px solid rgba(255,255,255,.1); border-radius: 30px; background: rgba(11,19,32,.96); box-shadow: 0 32px 100px -38px rgba(0,0,0,.95); }
+    .brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 34px; font-size: 15px; font-weight: 650; letter-spacing: .01em; color: #e2e8f0; }
+    .brand-mark { display: grid; width: 34px; height: 34px; place-items: center; border: 1px solid rgba(125,211,252,.24); border-radius: 12px; background: rgba(14,165,233,.13); color: #7dd3fc; }
+    .success-icon { display: grid; width: 66px; height: 66px; margin: 0 auto 22px; place-items: center; border: 1px solid rgba(56,189,248,.28); border-radius: 22px; background: rgba(14,165,233,.12); color: #7dd3fc; box-shadow: 0 12px 36px -20px rgba(14,165,233,.8); }
+    h1 { margin: 0; color: #fff; font-size: clamp(23px, 6vw, 28px); font-weight: 650; letter-spacing: -.035em; }
+    .message { margin: 12px 0 0; color: #94a3b8; font-size: 15px; line-height: 1.65; }
+    .hint { margin: 27px 0 0; padding: 13px 15px; border: 1px solid rgba(255,255,255,.07); border-radius: 16px; background: rgba(255,255,255,.025); color: #cbd5e1; font-size: 13px; line-height: 1.55; }
+    @media (max-width: 420px) { main { padding: 30px 22px 24px; border-radius: 25px; } }
+  </style>
+</head>
+<body>
+  <main aria-labelledby="title">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M5 17.5 12 5l7 12.5M8 12h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>Allfinanz</span></div>
+    <div class="success-icon" aria-hidden="true"><svg width="32" height="32" viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.3 4.2L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <h1 id="title">Conexão autorizada</h1>
+    <p class="message">Tudo certo. Sua conta Allfinanz foi conectada.</p>
+    <p class="hint">Você pode fechar esta janela e voltar ao aplicativo.</p>
+  </main>
+</body>
+</html>`;
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
+  res.end(body);
+}
+
 async function startLoopbackServer(expectedState: string, waitTimeoutMs: number): Promise<LoopbackServer> {
   let resolveCode: (code: string) => void = () => undefined;
   let rejectCode: (error: Error) => void = () => undefined;
@@ -113,7 +153,7 @@ async function startLoopbackServer(expectedState: string, waitTimeoutMs: number)
       return;
     }
 
-    sendHtml(res, 200, 'Login OAuth completado. Ya puedes cerrar esta pestaña y volver a la terminal.');
+    sendSuccessHtml(res);
     settleSuccess(code);
   });
 

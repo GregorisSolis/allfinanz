@@ -8,9 +8,10 @@ import { registerUserTools } from './tools/user.js';
 export interface CreateServerOptions {
   client: AllfinanzClient;
   readOnly?: boolean;
+  transactionWriteEnabled?: boolean;
 }
 
-export function createServer({ client, readOnly = false }: CreateServerOptions): McpServer {
+export function createServer({ client, readOnly = false, transactionWriteEnabled }: CreateServerOptions): McpServer {
   const server = new McpServer(
     {
       name: 'allfinanz',
@@ -23,7 +24,7 @@ export function createServer({ client, readOnly = false }: CreateServerOptions):
   );
 
   registerUserTools(server, client, readOnly);
-  registerTransactionTools(server, client, readOnly);
+  registerTransactionTools(server, client, transactionWriteEnabled === undefined ? readOnly : !transactionWriteEnabled, transactionWriteEnabled === undefined);
   registerCardTools(server, client, readOnly);
   registerReportTools(server, client, readOnly);
 
